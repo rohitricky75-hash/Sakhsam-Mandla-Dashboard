@@ -294,19 +294,21 @@ function downloadPdf(full,listOnly){try{const LO=!!listOnly;
   const vc=i==6?cc.R:i==7?cc.A:i==8?cc.G:i==2&&sel.N?cc.R:BLUE;
   doc.text(String(k[1]),x+bw/2,y+8,17,{b:1,align:'c',color:vc});doc.text(k[0],x+bw/2,y+31,8,{align:'c',color:'#475569'})});
  y+=60;}
- const table=(title,cols,rows,rh,fsz)=>{
+ const table=(title,cols,rows,rh,fsz,rowH)=>{
   const tw=cols.reduce((a,c)=>a+c.w,0);
   const head=()=>{doc.rect(M,y,tw,rh+2,BLUE);let x=M;cols.forEach(c=>{doc.text(c.h,c.align=='l'?x+4:x+c.w/2,y+(rh+2-fsz)/2-0.5,fsz,{b:1,color:'#ffffff',align:c.align=='l'?'':'c'});x+=c.w});y+=rh+2};
   if(title){if(y+60>doc.H-34){doc.newPage();y=44}doc.text(title,M,y,11,{b:1,color:BLUE});y+=17}
   head();
   rows.forEach((r,ri)=>{
-   if(y+rh>doc.H-34){doc.newPage();y=44;head()}
-   if(ri%2)doc.rect(M,y,tw,rh,'#f8fafc');
+   const rhh=rowH?rowH(r):rh;
+   if(y+rhh>doc.H-34){doc.newPage();y=44;head()}
+   if(ri%2)doc.rect(M,y,tw,rhh,'#f8fafc');
    let x=M;cols.forEach((c,ci)=>{const v=r[ci];const cell=(v&&typeof v=='object')?v:{t:v};
-    if(cell.bg){doc.rect(x+1,y+0.5,c.w-2,rh-1,cell.bg)}
+    if(cell.draw){cell.draw(x,y,c.w,rhh);x+=c.w;return}
+    if(cell.bg){doc.rect(x+1,y+0.5,c.w-2,rhh-1,cell.bg)}
     const txt=pdfFit(cell.t,fsz,cell.b,c.w-8);
-    doc.text(txt,c.align=='l'?x+4:x+c.w/2,y+(rh-fsz)/2-0.5,fsz,{b:cell.b,color:cell.bg?'#ffffff':(cell.c||'#1f2933'),align:c.align=='l'?'':'c'});x+=c.w});
-   doc.line(M,y+rh,M+tw,y+rh,'#e2e8f0');y+=rh});
+    doc.text(txt,c.align=='l'?x+4:x+c.w/2,y+(rhh-fsz)/2-0.5,fsz,{b:cell.b,color:cell.bg?'#ffffff':(cell.c||'#1f2933'),align:c.align=='l'?'':'c'});x+=c.w});
+   doc.line(M,y+rhh,M+tw,y+rhh,'#e2e8f0');y+=rhh});
   y+=14};
  const ach=v=>({t:v.toFixed(1)+'%',b:1,bg:cc[col(v)]});
  // group-wise table
@@ -323,13 +325,23 @@ function downloadPdf(full,listOnly){try{const LO=!!listOnly;
   let f=st.filter(x=>S.flt=='nr'?x.d==0:S.flt=='below'?x.d>0&&x.d<x.Tx:S.flt=='met'?x.d>=x.Tx:(S.flt=='R'||S.flt=='A'||S.flt=='G')?schoolClr(x)==S.flt:true);
   if(S.q)f=f.filter(x=>(x.n+x.c).toLowerCase().includes(S.q.toLowerCase()));
   f.sort((a,b)=>a.d-b.d||String(a.n).localeCompare(String(b.n)));
-  const cols=[{h:'#',w:28}];if(S.tab=='ALL')cols.push({h:'Curriculum',w:70,align:'l'});if(!S.blk&&!S.sk)cols.push({h:'Block',w:72,align:'l'});
-  cols.push({h:'School',w:0,align:'l'});cols.push({h:'Sankul',w:130,align:'l'});cols.push({h:'UDISE code',w:76},{h:'Done',w:42},{h:'Target',w:46},{h:'%',w:46},{h:'Sessions reported',w:150,align:'l'},{h:'Status',w:70});
+  const cols=[{h:'#',w:24}];if(S.tab=='ALL')cols.push({h:'Curriculum',w:58,align:'l'});if(!S.blk&&!S.sk)cols.push({h:'Block',w:54,align:'l'});
+  cols.push({h:'School',w:0,align:'l'});cols.push({h:'Sankul',w:90,align:'l'});cols.push({h:'UDISE code',w:60},{h:'Done',w:34},{h:'Target',w:34},{h:'%',w:30},{h:'Session scale (number = session no.)',w:296,align:'l'},{h:'Status',w:56});
   const fixed=cols.reduce((a,c)=>a+c.w,0);cols.find(c=>c.h=='School').w=doc.W-2*M-fixed;
+  const SBC={d:['#1e9e6a','#ffffff'],m:['#d64545','#ffffff'],x:['#2b6cb0','#ffffff'],u:['#e5e9f0','#94a3b8']};
+  const infoOf=new Map();const getInfo=x=>{let v=infoOf.get(x);if(!v){v=sessInfo(x);infoOf.set(x,v)}return v};
+  const scaleCell=x=>{const info=getInfo(x);return{draw:(cx,cy,cw,ch)=>{
+    if(!info.length){doc.text('-',cx+4,cy+(ch-8)/2,8,{color:'#94a3b8'});return}
+    info.forEach((i,k)=>{const yy=cy+2.5+k*11,set=new Set(i.set),mx=Math.max(i.total,...i.set);let cnt=0;for(let n=1;n<=mx;n++){if(n>i.total&&!set.has(n))continue;cnt++}
+     const bw=Math.min(9,(cw-70)/Math.max(cnt,1));doc.text(i.label,cx+3,yy+1.6,6.5,{b:1,color:'#475569'});let bx=cx+31;
+     for(let n=1;n<=mx;n++){const dn=set.has(n);if(n>i.total&&!dn)continue;const cl=dn?(n<=i.total?'d':'x'):(n<=i.due?'m':'u');
+      doc.rect(bx,yy,bw-0.9,9,SBC[cl][0]);doc.text(String(n),bx+(bw-0.9)/2,yy+2,bw<8?4.6:5.2,{align:'c',color:SBC[cl][1]});bx+=bw}
+     const o=i.due>0?Math.max(0,i.set.length-i.due):0;doc.text(i.set.length+'/'+i.total+(o?' +'+o:''),bx+3,yy+1.6,6.5,{b:1,color:i.set.length==0?'#d64545':(o?'#2b6cb0':'#1f2933')})})}}};
   const rows=f.map((x,i)=>{const p=x.d/x.Tx*100,c=schoolClr(x),row=[i+1];if(S.tab=='ALL')row.push(cuN(x.cu));if(!S.blk&&!S.sk)row.push(x.b);
-   row.push(x.n,x.k||'-',x.c,x.d,x.Tx,p.toFixed(0)+'%',sessText(x),{t:x.d==0?'Not reporting':c=='G'?'Target met':c=='A'?'Yellow':'Red',bg:cc[c],b:1});return row});
-  table('School-wise list ('+f.length+' schools | List filter: '+fn+(S.q?' | Search: '+S.q:'')+')',cols,rows,15,8);
-  doc.text('Status: Red = not reporting or below '+RED_CUT+'% of target  |  Yellow = '+RED_CUT+'-99%  |  Green = target met.  Done = sessions reported; Target = sessions due up to '+S.mo+'.',M,y-6,8,{color:'#64748b'});
+   row.push(x.n,x.k||'-',x.c,x.d+(()=>{const o=sessInfo(x).reduce((a,i)=>a+(i.due>0?Math.max(0,i.set.length-i.due):0),0);return o?' (+'+o+')':''})(),x.Tx,p.toFixed(0)+'%',scaleCell(x),{t:x.d==0?'Not reporting':c=='G'?'Target met':c=='A'?'Yellow':'Red',bg:cc[c],b:1});row._x=x;return row});
+  table('School-wise list ('+f.length+' schools | List filter: '+fn+(S.q?' | Search: '+S.q:'')+')',cols,rows,15,7.5,r=>Math.max(15,getInfo(r._x).length*11+5));
+  doc.text('Status: Red = not reporting or below '+RED_CUT+'% of target  |  Yellow = '+RED_CUT+'-99%  |  Green = target met.  Done = sessions counted against target (+N = sessions above target); Target = sessions due up to '+S.mo+'.',M,y-6,7.5,{color:'#64748b'});
+  {let lx=M,ly=y+6;[['d','Session reported'],['m','Due but NOT reported'],['x','Extra session beyond class total'],['u','Not yet due']].forEach(([k,tx])=>{doc.rect(lx,ly,9,9,SBC[k][0]);doc.text(tx,lx+12,ly+1.2,7.5,{color:'#475569'});lx+=18+pdfW(tx,7.5,0)+14})}
  }
  const pdf=doc.build((D,i,n)=>{D.line(M,D.H-26,D.W-M,D.H-26,'#cbd5e1');D.text('Saksham Dashboard - Mandla  |  '+scope,M,D.H-21,8,{color:'#64748b'});D.text('Page '+i+' of '+n,D.W-M,D.H-21,8,{align:'r',color:'#64748b'})});
  const nm='Saksham_'+(LO?'List_':'')+pdfSan((S.sk||S.blk||'District')).replace(/[^A-Za-z0-9]+/g,'_')+'_'+S.tab+'_'+d.getFullYear()+p2(d.getMonth()+1)+p2(d.getDate())+'.pdf';
