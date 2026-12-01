@@ -50,6 +50,7 @@ header{position:relative;z-index:30;overflow:visible!important}
 <label>Block: <select id="blk"></select></label>
 <label>Sankul: <select id="sk"></select></label>
 <label>Month: <select id="mo"></select></label>
+<label>Target: <select id="tw" onchange="setTw(this.value)"><option value="week">Week-wise</option><option value="month">Full month</option></select></label>
 <button class="btn" onclick="resetAll()">&#8635; Reset all filters</button>
 <button class="btn" onclick="downloadPdf(true)" title="Jo filter laga hai (district / block / sankul / school) uska PDF download hoga">&#128424; Print current view</button>
 <div class="dd" id="dd"><button class="btn" id="ddb" onclick="toggleDd(event)">&#9881; Data options <span class="ddarr">&#9662;</span></button><div class="ddm" id="ddm"><button class="btn" onclick="closeDd();askPw()">&#128274; Update data (Excel)</button><button class="btn" onclick="closeDd();saveFile()" title="Current data ke saath updated HTML file download karein">&#128190; Save updated file</button><button class="btn" onclick="closeDd();exportJson()" title="Online update ke liye data.json banayein">&#9729; Export data.json (online)</button></div></div><input type="file" id="up" accept=".xlsx,.xls" hidden>
@@ -122,7 +123,14 @@ function typeMix(l){const m={KSP:0,EMRS:0,Sandipani:0,'Middle & EPES':0},seen=ne
 function yl(m,y,c){if(m=='LS'){const k=c||(5+y);const l=MODEL.master.map(s=>({b:s.b,c:s.c,n:s.n,k:s.k||'Unmapped',s:s.s[k]||[]}));return k>8?l.filter(x=>x.s.length):l}
  return MODEL.ke.filter(r=>r.m==m&&r.y==y).map(r=>({b:r.bk||'Other',bk:r.bk||'',c:r.c,n:r.n,k:r.k||'',s:r.s}))}
 const rlab=rs=>rs.map(q=>q[0]+'-'+q[1]).join(', ');
-function ymo(m,y,mos){const a=tgts(m,y),sel=a.filter(x=>mos.includes(x.mo)),u=sel.length?sel:[a[a.length-1]];
+let WKMODE='week';try{WKMODE=localStorage.getItem('saksham_wk')||'week'}catch(e){}
+const CAL=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function wkInfo(){const d=new Date(),y=d.getFullYear(),m=d.getMonth();const ok=(y==2026&&m>=6)||(y==2027&&m==0);return{ok,mo:CAL[m],w:Math.min(4,Math.ceil(d.getDate()/7)),W:4}}
+function wkNote(){if(WKMODE!='week')return '';const i=wkInfo();return i.ok&&i.w<4?'Week-wise target: week '+i.w+' of '+i.W+' of '+i.mo+' (this month\'s target pro-rated)':''}
+function wkAdj(rows,real){if(WKMODE!='week'||!real||!rows.length)return rows;const i=wkInfo();if(!i.ok||i.w>=4)return rows;
+ const last=rows.reduce((a,x)=>MO.indexOf(x.mo)>MO.indexOf(a.mo)?x:a,rows[0]);if(last.mo!=i.mo)return rows;
+ const base=last.lo-1,add=Math.round((last.hi-base)*i.w/i.W);return rows.map(x=>x===last?{...x,hi:base+add}:x)}
+function ymo(m,y,mos){const a=tgts(m,y),sel=a.filter(x=>mos.includes(x.mo)),u=wkAdj(sel.length?sel:[a[a.length-1]],sel.length>0);
  return{cl:u[0].cl,lo:Math.min(...u.map(x=>x.lo)),hi:Math.max(...u.map(x=>x.hi)),rs:u.map(x=>[x.lo,x.hi]),mo:u.map(x=>x.mo).join('+')}}
 function viewOne(mos,m,cls){
  if(cls!='all'){const y=yOfCls(m,cls),t=ymo(m,y,mos);t.rl=rlab(t.rs);return{L:yl(m,y,m=='LS'?+cls:0),t}}
@@ -188,7 +196,7 @@ function detail(L,t){
  if(S.q)f=f.filter(x=>(x.n+x.c).toLowerCase().includes(S.q.toLowerCase()));
  f.sort((a,b)=>a.d-b.d);
  const nr=st.filter(x=>x.d==0);const nb=nr.length?`<div style="background:#fdecec;border:1px solid #f3b9b9;border-radius:8px;padding:8px 10px;margin-bottom:8px"><b style="color:#d64545">Not reporting (${nr.length}):</b> ${nr.map(x=>(hasBlk()&&!S.blk?x.b+' - ':'')+x.n).join('; ')}</div>`:'<div class="note" style="margin-bottom:8px">All schools are reporting.</div>';
- $('det').innerHTML=`<h3>${hasBlk()&&S.sk?S.sk+' sankul':S.blk&&hasBlk()?S.blk+' block':'Whole district'} - ${clsLabel()} | school list (target till ${S.mo}: ${T}${S.cls=='all'?' sessions per class combined':' sessions'})</h3>${nb}
+ $('det').innerHTML=`<h3>${hasBlk()&&S.sk?S.sk+' sankul':S.blk&&hasBlk()?S.blk+' block':'Whole district'} - ${clsLabel()} | school list (target till ${S.mo}: ${T}${S.cls=='all'?' sessions per class combined':' sessions'})${wkNote()?` <small style="font-weight:400;color:#2b6cb0">- ${wkNote()}</small>`:''}</h3>${nb}
  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">${[['all','All ('+st.length+')'],['nr','Not reporting ('+nr.length+')'],['below','Below target ('+cBelow+')'],['met','Target met ('+cG+')'],['R','<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:'+cc.R+';margin-right:5px;vertical-align:baseline"></span>Red &lt;'+RED_CUT+'% ('+cR+')'],['A','<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:'+cc.A+';margin-right:5px;vertical-align:baseline"></span>Yellow '+RED_CUT+'-99% ('+cA+')'],['G','<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:'+cc.G+';margin-right:5px;vertical-align:baseline"></span>Green met ('+cG+')']].map(([k,n])=>`<button class="${S.flt==k?'on':''}" style="${S.flt==k?'background:#2f6fdb;color:#fff':''}" onclick="S.flt='${k}';render()">${n}</button>`).join('')}
  <select onchange="setTab(this.value)" title="Curriculum">${[['ALL','All curricula'],['LS','Life Skills'],['KSP','KSP Gender Life Skills'],['EE','Employability Education']].map(([k,n])=>`<option value="${k}" ${S.tab==k?'selected':''}>Curriculum: ${n}</option>`).join('')}</select>
  <input type="search" placeholder="Search school" value="${S.q}" oninput="S.q=this.value;var _p=this.selectionStart;clearTimeout(window._t);window._t=setTimeout(()=>{render();var _i=$('det').querySelector('input');_i.focus();try{_i.setSelectionRange(_p,_p)}catch(e){}},300)"><button class="btn" style="background:#1f3a5f;color:#fff;border-color:#1f3a5f" onclick="downloadPdf(true,true)" title="Is list ka print preview khulega (Print dabane par hi print hoga)">&#128424; Print current view</button></div>
@@ -277,7 +285,7 @@ function downloadPdf(full,listOnly){try{const LO=!!listOnly;
  let y=44;
  doc.text(scope,M,y,16,{b:1,color:BLUE});y+=22;
  const fn={all:'All schools',nr:'Not reporting only',below:'Below target',met:'Target met',R:'Red only',A:'Yellow only',G:'Green only'}[S.flt];
- doc.text(pdfFit(cuName+'  |  '+clsLabel()+'  |  '+t.cl+'  |  Months: '+t.mo+' (target up to '+t.hi+' sessions)',9.5,0,doc.W-2*M),M,y,9.5,{color:'#475569'});y+=14;
+ doc.text(pdfFit(cuName+'  |  '+clsLabel()+'  |  '+t.cl+'  |  Months: '+t.mo+' (target up to '+t.hi+' sessions)'+(wkNote()?'  |  '+wkNote():''),9.5,0,doc.W-2*M),M,y,9.5,{color:'#475569'});y+=14;
  doc.text('Printed on '+ds+'  |  Data: '+(typeof DSTAT=='string'?DSTAT:''),M,y,9,{color:'#64748b'});y+=20;
  // KPI boxes
  if(!LO){const kp=[['Total schools',sel.T],['Reporting',sel.R],['Not reporting',sel.N],['Reporting %',sel.rep.toFixed(1)+'%'],['Achievement %',sel.ach.toFixed(1)+'%'],['Target met',sel.met],['Red (<'+RED_CUT+'%)',rc.R],['Yellow ('+RED_CUT+'-99%)',rc.A],['Green (met)',rc.G]];
@@ -376,7 +384,7 @@ function printSec(key){try{const sec=SEC[key],el=sec.el();if(!el||!el.innerText.
  const ensure=h=>{if(y+h>doc.H-34){doc.newPage();y=44}};
  const first=B.find(b=>b.h);let titled=false;
  doc.text(pdfFit(first?first.h:SEC[key].name,13,1,doc.W-2*M),M,y,13,{b:1,color:BLUE});y+=19;
- doc.text(pdfFit(cuTxt()+'  |  '+clsLabel()+'  |  Months: '+t.mo+' (target up to '+t.hi+')  |  Printed on '+p2(d.getDate())+'/'+p2(d.getMonth()+1)+'/'+d.getFullYear(),9,0,doc.W-2*M),M,y,9,{color:'#64748b'});y+=18;
+ doc.text(pdfFit(cuTxt()+'  |  '+clsLabel()+'  |  Months: '+t.mo+' (target up to '+t.hi+')'+(wkNote()?'  |  '+wkNote():'')+'  |  Printed on '+p2(d.getDate())+'/'+p2(d.getMonth()+1)+'/'+d.getFullYear(),9,0,doc.W-2*M),M,y,9,{color:'#64748b'});y+=18;
  B.forEach(b=>{
   if(b.h){if(!titled&&b===first){titled=true;return}ensure(30);doc.text(pdfFit(b.h,11,1,doc.W-2*M),M,y,11,{b:1,color:BLUE});y+=17}
   else if(b.p){pdfWrap(b.p,9,doc.W-2*M,0).forEach(l=>{ensure(13);doc.text(l,M,y,9,{color:'#1f2933'});y+=12.5});y+=3}
@@ -400,7 +408,7 @@ function addSecButtons(){Object.keys(SEC).forEach(k=>{let el;try{el=SEC[k].el()}
  if(!el.querySelector(':scope>.secbtn')){el.classList.add('hasprint');el.insertAdjacentHTML('afterbegin','<button class="secbtn" onclick="printSec(\''+k+'\')">&#128424; Print current view</button>')}})}
 /* language (buttons & controls only; data/content stays as is) */
 let LANG='en';try{LANG=localStorage.getItem('saksham_lang')||'en'}catch(e){}
-const HI_D={'Class:':'कक्षा:','Block:':'ब्लॉक:','Sankul:':'सांकुल:','Month:':'माह:','Reset all filters':'सभी फ़िल्टर रीसेट करें','Print current view':'वर्तमान दृश्य प्रिंट करें','Update data (Excel)':'डेटा अपडेट करें (Excel)','Save updated file':'अपडेटेड फ़ाइल सेव करें','Export data.json (online)':'data.json एक्सपोर्ट (ऑनलाइन)','Data options':'डेटा विकल्प','Print preview':'प्रिंट प्रीव्यू','Print':'प्रिंट करें','Download again':'फिर से डाउनलोड करें','Download PDF':'PDF डाउनलोड करें','Open in new tab':'नए टैब में खोलें','pages':'पेज','page':'पेज','Page':'पेज','Close':'बंद करें',
+const HI_D={'Class:':'कक्षा:','Block:':'ब्लॉक:','Sankul:':'सांकुल:','Month:':'माह:','Reset all filters':'सभी फ़िल्टर रीसेट करें','Print current view':'वर्तमान दृश्य प्रिंट करें','Update data (Excel)':'डेटा अपडेट करें (Excel)','Save updated file':'अपडेटेड फ़ाइल सेव करें','Export data.json (online)':'data.json एक्सपोर्ट (ऑनलाइन)','Data options':'डेटा विकल्प','Target:':'लक्ष्य:','Week-wise':'साप्ताहिक','Full month':'पूरा माह','Print preview':'प्रिंट प्रीव्यू','Print':'प्रिंट करें','Download again':'फिर से डाउनलोड करें','Download PDF':'PDF डाउनलोड करें','Open in new tab':'नए टैब में खोलें','pages':'पेज','page':'पेज','Page':'पेज','Close':'बंद करें',
  'All curricula':'सभी पाठ्यक्रम','Life Skills':'जीवन कौशल (Life Skills)','KSP Gender Life Skills':'KSP जेंडर लाइफ स्किल्स','Employability Education':'रोज़गार शिक्षा (EE)',
  'All months (till date)':'सभी माह (अब तक)','Full year':'पूरा वर्ष','Only current month':'केवल वर्तमान माह','All classes':'सभी कक्षाएँ','Custom selection':'कस्टम चयन','Continue':'जारी रखें','Cancel':'रद्द करें','Search school':'विद्यालय खोजें'};
 const HI_R=[[/^Year (\d+) \((.*)\)$/,m=>'वर्ष '+m[1]+' ('+m[2]+')'],[/^Class (\d+)$/,m=>'कक्षा '+m[1]],[/^All \((\d+)\)$/,m=>'सभी ('+m[1]+')'],[/^Not reporting \((\d+)\)$/,m=>'रिपोर्ट नहीं ('+m[1]+')'],[/^Below target \((\d+)\)$/,m=>'लक्ष्य से कम ('+m[1]+')'],[/^Target met \((\d+)\)$/,m=>'लक्ष्य पूर्ण ('+m[1]+')'],
@@ -413,12 +421,12 @@ function trNode(n){if(n.__en===undefined)n.__en=n.nodeValue;const en=n.__en,tr=e
  n.nodeValue=h?en.replace(tr,(icon?icon+' ':'')+h):en}
 function trEl(el){const w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);const ns=[];while(w.nextNode())ns.push(w.currentNode);ns.forEach(trNode)}
 function applyLang(){document.documentElement.lang=LANG=='hi'?'hi':'en';
- ['header label','header .btn','#tabs button','#yrs button','.card h3 button','#det button','#det option','.secbtn','#pw button','#cls option','#blk option:first-child','#sk option:first-child','#mo option'].forEach(sel=>document.querySelectorAll(sel).forEach(trEl));
+ ['header label','header .btn','#tabs button','#yrs button','.card h3 button','#det button','#det option','.secbtn','#pw button','#cls option','#blk option:first-child','#sk option:first-child','#mo option','#tw option'].forEach(sel=>document.querySelectorAll(sel).forEach(trEl));
  document.querySelectorAll('#det input[type=search]').forEach(i=>{if(i.dataset.en===undefined)i.dataset.en=i.placeholder;i.placeholder=LANG=='hi'?(HI_D[i.dataset.en]||i.dataset.en):i.dataset.en});
  const e=$('lang-en'),h=$('lang-hi');if(e&&h){[[e,'en'],[h,'hi']].forEach(([b,l])=>{b.style.background=LANG==l?'#f2a900':'transparent';b.style.color=LANG==l?'#1f2a27':'#fff';b.style.fontWeight=LANG==l?'700':'400'})}}
 function setLang(l){LANG=l;try{localStorage.setItem('saksham_lang',l)}catch(e){}applyLang()}
 /* ===== END SECTION PRINT + LANGUAGE ===== */
-function render(){render0();try{applyLang();addSecButtons()}catch(e){console.error(e)}}
+function render(){render0();try{const tw=$('tw');if(tw)tw.value=WKMODE;const mn=$('mnote');if(mn&&wkNote())mn.textContent+=' '+wkNote()+'.';applyLang();addSecButtons()}catch(e){console.error(e)}}
 
 function toggleDd(e){e.stopPropagation();$('ddm').classList.toggle('open')}
 function closeDd(){const m=$('ddm');if(m)m.classList.remove('open')}
@@ -476,6 +484,7 @@ function sessStrip(x){return sessInfo(x).map(i=>{const set=new Set(i.set);const 
  return '<div class="ssr" title="'+tip+'"><b class="ssl">'+i.label+'</b>'+h+'<i class="ssn'+(i.set.length==0?' z':over?' o':'')+'">'+i.set.length+'/'+i.total+(over?' +'+over:'')+'</i></div>'}).join('')}
 function sessExtra(x){const o=sessInfo(x).reduce((a,i)=>a+(i.due>0?Math.max(0,i.set.length-i.due):0),0);return o?' <span class="over" title="Sessions done above the target (not counted in %)">+'+o+'</span>':''}
 function sessText(x){const a=sessInfo(x);return a.length?a.map(i=>{const o=i.due>0?Math.max(0,i.set.length-i.due):0;return i.label+' '+i.set.length+'/'+i.total+(o?' (+'+o+')':'')}).join('  '):'-'}
+function setTw(v){WKMODE=v;try{localStorage.setItem('saksham_wk',v)}catch(e){}render()}
 function resetAll(){Object.assign(S,dflt());render();window.scrollTo(0,0)}
 function sha256(str){const K=[],H=[];let n=2;while(K.length<64){let p=true;for(let i=2;i*i<=n;i++)if(n%i==0){p=false;break}if(p){if(H.length<8)H.push(Math.floor((Math.pow(n,.5)%1)*4294967296));K.push(Math.floor((Math.pow(n,1/3)%1)*4294967296))}n++}
  const b=[...unescape(encodeURIComponent(str))].map(c=>c.charCodeAt(0)),l=b.length*8;b.push(128);while(b.length%64!=56)b.push(0);for(let i=7;i>=0;i--)b.push(i>3?0:(l>>>(i*8))&255);
